@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::config::Config;
 use crate::document_state::DocumentState;
 use crate::ignored_lints_io::{load_ignored_lints, save_ignored_lints};
-use crate::io_utils::fileify_path;
+use crate::io_utils::{fileify_path, is_web_url};
 use anyhow::{Context, Result, anyhow};
 use futures::future::join;
 use harper_asciidoc::AsciidocParser;
@@ -751,21 +751,33 @@ impl LanguageServer for Backend {
                     .err();
                 self.publish_diagnostics(&file_uri).await;
             }
-            "HarperOpen" => match open::that(&first) {
-                Ok(()) => {
-                    let message = format!(r#"Opened "{first}""#);
+            "HarperOpen" => {
+                if !is_web_url(&first) {
+                    let message =
+                        format!(r#"Refusing to open "{first}": only http and https are allowed."#);
 
-                    self.client.log_message(MessageType::INFO, &message).await;
+                    self.client.log_message(MessageType::ERROR, &message).await;
+                    error!("{}", message);
 
-                    info!("{}", message);
+                    return Ok(None);
                 }
-                Err(err) => {
-                    self.client
-                        .log_message(MessageType::ERROR, "Unable to open URL")
-                        .await;
-                    error!("Unable to open URL: {}", err);
+
+                match open::that(&first) {
+                    Ok(()) => {
+                        let message = format!(r#"Opened "{first}""#);
+
+                        self.client.log_message(MessageType::INFO, &message).await;
+
+                        info!("{}", message);
+                    }
+                    Err(err) => {
+                        self.client
+                            .log_message(MessageType::ERROR, "Unable to open URL")
+                            .await;
+                        error!("Unable to open URL: {}", err);
+                    }
                 }
-            },
+            }
             "HarperIgnoreLint" => {
                 let Ok(uri) = first.parse() else {
                     error!("Unable to parse URL from command: {first}");

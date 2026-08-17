@@ -1,5 +1,6 @@
 use crate::config::{CodeActionConfig, DiagnosticSeverity};
 use crate::diagnostics::{lint_to_code_actions, lints_to_diagnostics};
+use crate::io_utils::is_web_url;
 use crate::pos_conv::range_to_span;
 use harper_core::linting::{Lint, LintGroup, Linter};
 use harper_core::spell::{MergedDictionary, MutableDictionary};
@@ -82,11 +83,18 @@ impl DocumentState {
             ..
         }) = self.document.get_token_at_char_index(span.start)
         {
-            actions.push(CodeActionOrCommand::Command(Command::new(
-                "Open URL".to_string(),
-                "HarperOpen".to_string(),
-                Some(vec![self.document.get_span_content_str(span).into()]),
-            )))
+            let url = self.document.get_span_content_str(span);
+
+            // Naming the target lets the reader see where the action leads. The
+            // server re-checks the scheme before opening, since a client can invoke
+            // the command without ever requesting this action.
+            if is_web_url(&url) {
+                actions.push(CodeActionOrCommand::Command(Command::new(
+                    format!("Open {url}"),
+                    "HarperOpen".to_string(),
+                    Some(vec![url.into()]),
+                )))
+            }
         }
 
         actions
